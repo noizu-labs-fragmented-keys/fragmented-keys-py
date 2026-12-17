@@ -13,3 +13,6 @@ wheels/
 
 # Sphinx build output
 docs/_build/
+
+# Claude Code worktrees
+.claude/worktrees/

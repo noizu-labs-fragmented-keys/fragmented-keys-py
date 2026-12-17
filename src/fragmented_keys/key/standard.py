@@ -3,6 +3,10 @@ from __future__ import annotations
 import hashlib
 from typing import TYPE_CHECKING
 
+from fragmented_keys import fk2
+from fragmented_keys.configuration import Configuration
+from fragmented_keys.profile import Profile
+
 if TYPE_CHECKING:
     from fragmented_keys.tag.base import BaseTag
 
@@ -20,10 +24,37 @@ class StandardKey:
         key: str,
         tags: list[BaseTag] | None = None,
         group_id: str = "",
+        profile: Profile | str | None = None,
+        ring_prefix: str | None = None,
     ) -> None:
+        """*profile* selects the derivation (default: ``Configuration.get_profile()``,
+        FK/1 unless changed). Under FK/2 every tag must also be an FK/2 tag, and
+        *ring_prefix* (set by key rings) is the epoch tag's prefix, else the
+        process default prefix applies; both are read at resolution time.
+        """
         self._key = key
         self._tags: list[BaseTag] = list(tags) if tags else []
         self._group_id = group_id
+        self._profile = Configuration.resolve_profile(profile)
+        self._ring_prefix = ring_prefix
+
+    @property
+    def profile(self) -> Profile:
+        return self._profile
+
+    def resolve(self) -> fk2.ResolvedKey:
+        """FK/2: resolve versions from storage; composite string, digest, vtags."""
+        if self._profile is not Profile.FK2:
+            raise ValueError("resolve() requires the FK/2 profile")
+        return fk2.resolve_key(self._key, self._group_id, self._tags, self._ring_prefix)
+
+    def get_vtags(self) -> list[str]:
+        """FK/2 vtags (``name:instance@vN``) in canonical order."""
+        return self.resolve().vtags
+
+    def get_surrogate_keys(self) -> list[str]:
+        """FK/2 surrogate keys (``name:instance``) in canonical order."""
+        return self.resolve().surrogate_keys
 
     def add_tag(self, tag: BaseTag) -> None:
         self._tags.append(tag)
@@ -67,6 +98,10 @@ class StandardKey:
         hex digest suitable for use as a cache key.  Pass ``False`` to
         get the raw string for debugging.
         """
+        if self._profile is Profile.FK2:
+            resolved = self.resolve()
+            return resolved.digest if hash else resolved.composite
+
         versions = self._gather_group_versions()
 
         parts = [f"{self._key}_{self._group_id}"]

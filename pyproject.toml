@@ -1,6 +1,6 @@
 [project]
 name = "fragmented-keys"
-version = "0.1.1"
+version = "0.2.0"
 description = "Fragmented Key Management and Invalidation Library for use with Redis"
 readme = "README.md"
 license = "MIT"
@@ -21,6 +21,9 @@ classifiers = [
 dependencies = [
     "redis>=5.0.0",
 ]
+
+[project.scripts]
+fk-shim = "fragmented_keys.shim:main"
 
 [project.urls]
 Homepage = "https://github.com/noizu-labs/fragmented-keys-py"
