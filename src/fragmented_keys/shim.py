@@ -253,8 +253,14 @@ class Shim:
 
             host, _, port = str(self._need(p, "addr")).rpartition(":")
             client = Redis(host=host or "127.0.0.1", port=int(port), db=int(p.get("db", 15)), decode_responses=True)
+            flush = p.get("flush", True)
+            if not isinstance(flush, bool):
+                raise ShimError("bad_request", "flush must be a boolean")
             try:
-                client.flushdb()
+                if flush:
+                    client.flushdb()
+                else:
+                    client.ping()
             except Exception as exc:  # noqa: BLE001
                 raise ShimError("backend_unavailable", str(exc)) from exc
             inner = RedisHandler(client)
