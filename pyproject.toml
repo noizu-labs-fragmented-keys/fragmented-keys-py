@@ -22,6 +22,9 @@ dependencies = [
     "redis>=5.0.0",
 ]
 
+[project.scripts]
+fk-shim = "fragmented_keys.shim:main"
+
 [project.urls]
 Homepage = "https://github.com/noizu-labs/fragmented-keys-py"
 Documentation = "https://fragmented-keys-py.readthedocs.io/en/latest/"

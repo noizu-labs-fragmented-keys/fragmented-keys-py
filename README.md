@@ -226,6 +226,62 @@ Configuration.set_default_cache_handler(handler)  # Fallback handler
 Configuration.set_global_prefix("MyApp")           # Key namespace prefix
 ```
 
+## FK/2 profile (FK-SPEC 2.0)
+
+FK/1 (everything above) stays the default and its behaviour is frozen, so
+existing caches and Django interop are unaffected. FK/2 is opt-in and derives
+different keys (`fk2:` marker; a switch is one global cache miss, see spec 19).
+It fixes FK/1's ambiguity: int64 versions seeded with `SET NX` and bumped by an
+atomic `INCR`, canonical tag order, percent-encoded fields, an implicit epoch
+tag, version-key TTLs, vtags, and an optional metadata sidecar.
+
+Select it per key/tag/ring, or as the process default:
+
+```python
+from fragmented_keys import Configuration, FragmentedKeyRing, Profile, StandardKey, StandardTag, NO_TTL
+
+Configuration.set_profile(Profile.FK2)        # process default ...
+tag = StandardTag("user", "42", profile="fk2")                  # ... or per object
+key = StandardKey("profile", [tag], profile="fk2")
+ring = FragmentedKeyRing(profile=Profile.FK2)
+
+key.get_key_str()          # md5 digest;  key.get_key_str(hash=False) -> "fk2:profile_:tepoch_global_:v1:tuser_42_:v..."
+key.get_vtags()            # ["epoch:global@v1", "user:42@v302400000000"]
+tag.increment()            # atomic, returns the new int version
+tag.increment(ttl=60)      # public TTL override for this write (seconds), NO_TTL = never expire
+tag.reset_tag_version(ttl=NO_TTL)
+```
+
+Configuration (all read at resolution/write time):
+
+```python
+Configuration.set_epoch(2)                                  # bust every key (default 1)
+Configuration.set_version_ttl_default(21 * 24 * 3600)       # default 21 days, or NO_TTL
+Configuration.set_version_ttl_kinds({"zebra": NO_TTL, "user.mustache": 1440})  # per tag name
+Configuration.set_global_prefix("")                         # FK/2 default prefix is empty
+Configuration.set_clock(lambda: now_ms)                     # injectable wall clock (ms)
+```
+
+Handlers need the FK/2 contract on top of `get`/`set`/`get_multi`: `set_nx`,
+`incr(key, ttl)`, and `set_multi` for metadata. `MemoryHandler(clock=...)`
+(locked, honours TTLs against the clock) and `RedisHandler` provide it.
+`RedisHandler` uses `SET NX [PX]` for seeding, a one-key Lua script
+(`INCR` + `PEXPIRE`/`PERSIST`, atomic and aborting on a non-integer so a corrupt
+value never gets its TTL re-armed) for `incr`, and a `MULTI` of `SET`s for
+`set_multi`. Rings: `ring.define_key(name, [...])` then
+`ring.build_key(name, group_id, {"tag": "instance"})`. Metadata sidecar:
+`put_with_metadata(key, value, origin_request_id=..., ttl=...)` and
+`get_with_metadata([keys])`. Errors derive from `FragmentedKeysError`
+(`ConflictError`, `InvalidInputError`, `BackendUnavailableError`,
+`NotIntegerError`, `VersionOverflowError`).
+
+### Conformance (TCK)
+
+`python -m fragmented_keys.shim` (also the `fk-shim` script) is a test-only shim
+speaking the `spec/tck/PROTOCOL.md` JSON-lines protocol (fk2 core/storage/metadata,
+fk1 core; memory and redis stores). `FK_SPEC_DIR=<spec checkout> [FK_TEST_REDIS=host:port] ./run-tck.sh`
+builds the runner and runs every case; `tests/test_tck.py` does the same under pytest.
+
 ## How It Works
 
 1. Each `StandardTag` stores its current version in the cache backend under the key `{tag}_{instance}{prefix}`.
@@ -239,7 +295,8 @@ Configuration.set_global_prefix("MyApp")           # Key namespace prefix
 # Install with dev dependencies
 uv sync --extra dev
 
-# Run tests
+# Run tests (tests/test_redis_integration.py needs Redis on :6379;
+# tests/test_fk2_redis.py uses FK_TEST_REDIS, default 127.0.0.1:6402, and skips without one)
 uv run pytest tests/ -v
 ```
 
